@@ -571,7 +571,7 @@ const FOOTER_CONFIG = {
   hours:    '',                     // e.g. 'Mon – Fri, 8:00am – 4:00pm'
   address:  '',                     // e.g. 'Secretariat, Ibadan, Oyo State'
   year:     2026,
-  version:  'v1.132',
+  version:  'v1.136',
   // Social icons under the about text. Paste each full profile link into url; leave url '' to fall back to the site's home page, delete a line to remove the icon.
   // email: uses the email above (mailto) when set; whatsapp: uses the number above.
   social: [
@@ -1665,7 +1665,7 @@ window.sdAnalysis = {
   // Each row: [pattern that matches the register's wording of the paper, full name, short name]. The first match wins.
   // A subject that matches no row is shown in full, never dropped.
   const SUBJECT_ABBR = [
-    [/financial\s+reg/i, 'Financial Regulations 2013 (PSR Vol. II)', 'Fin. Reg.'],
+    [/financial\s+reg/i, 'Financial Regulations 2013 (PSR Vol. II)', 'Fin. Reg'],
     [/financial\s+memo/i, 'Financial Memoranda', 'Fin. Memo'],
     [/public\s+service\s+rules|\bpsr\b/i, 'Public Service Rules (Vol.I) 2013', 'PSR'],
     [/commission/i, 'Public Service Commission Regulations, 1978', 'PSCR'],
