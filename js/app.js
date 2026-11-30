@@ -60,18 +60,22 @@ function _isPaidStatus(v) {
   if (/PENDING|UNPAID|NOT |MISMATCH|CANCEL|FLAG|REJECT|FAIL/.test(t)) return false;
   return /CONFIRM|CLEARED|PAID|APPROVED|VERIFIED|SUCCESS/.test(t);
 }
-function routeTo(idx, q) {
+function routeTo(idx, q, from) {
+  // from === 'results': the search was made on the Result page, so stay there and just fill the other two (no tab switch, no second log entry)
   setTimeout(() => {
     const row = ROWS && ROWS[idx]; if (!row) return;
     const paid = _isPaidStatus(row[COL.PAY_STATUS]);
     const target = paid ? 'exam' : 'registration';
     window.SD_CURRENT = { row: row, tab: target };
-    logSearch({ q: q, res: paid ? 'Found — payment confirmed' : 'Found — payment pending', row: row, opened: paid ? 'Exam Slip' : 'Registration Slip' });
-    show(target);
+    if (from !== 'results') {
+      logSearch({ q: q, res: paid ? 'Found — payment confirmed' : 'Found — payment pending', row: row, opened: paid ? 'Exam Slip' : 'Registration Slip' });
+      show(target);
+    }
     const note = '';
     ['registration', 'exam'].forEach(name => {
       try { frames[name].contentWindow.openRow(idx, q, name === 'registration' ? note : ''); } catch (e) {}
     });
+    if (from !== 'results') { try { frames.results.contentWindow.openRow(idx, q); } catch (e) {} }   // the Result page follows the same search (silently: already logged above)
   }, 0);
   return true;
 }
@@ -567,7 +571,7 @@ const FOOTER_CONFIG = {
   hours:    '',                     // e.g. 'Mon – Fri, 8:00am – 4:00pm'
   address:  '',                     // e.g. 'Secretariat, Ibadan, Oyo State'
   year:     2026,
-  version:  'v1.126',
+  version:  'v1.132',
   // Social icons under the about text. Paste each full profile link into url; leave url '' to fall back to the site's home page, delete a line to remove the icon.
   // email: uses the email above (mailto) when set; whatsapp: uses the number above.
   social: [
