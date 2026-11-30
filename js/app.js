@@ -4,6 +4,7 @@ const DOCS = window.SD_PAGES;
 const frames = {
   registration: document.getElementById('f-registration'),
   exam: document.getElementById('f-exam'),
+  results: document.getElementById('f-results'),
   log: document.getElementById('f-log'),
   analysis: document.getElementById('f-analysis'),
   legal: document.getElementById('f-legal'),
@@ -11,7 +12,7 @@ const frames = {
   attendance: document.getElementById('f-attendance'),
   school: document.getElementById('f-school')
 };
-let ROWS = null, HDR = [];
+let ROWS = null, HDR = [], SCORE_INFO = null;   // SCORE_INFO: set when the file has a Results sheet (see attachScores)
 var LASTTAB = 'registration';
 
 // ── Keep both slip panels the same height, so switching pages never changes the page length ──
@@ -169,21 +170,132 @@ function logEvent(type, detail, u, when) {
 }
 window.logEvent = logEvent;
 let _lastPrint = 0;
-function logPrint() {
+function logPrint(hint) {
   const now = Date.now(); if (now - _lastPrint < 2000) return; _lastPrint = now;
   const act = document.querySelector('main iframe.active');
   if (act && act.id === 'f-legal') { logEvent('print', 'Legal notice'); return; }
   if (act && act.id === 'f-print') { logEvent('print', 'Attendance list page'); return; }
   if (act && act.id === 'f-attendance') { logEvent('print', 'Overall attendance page'); return; }
-  let d = (act && act.id === 'f-exam') ? 'Exam slip' : 'Registration slip';
+  const isRes = !!(act && act.id === 'f-results');
+  let d = isRes ? 'Result slip' : (act && act.id === 'f-exam') ? 'Exam slip' : 'Registration slip';
   const c = window.SD_CURRENT;
-  if (c && c.row) {
+  if (isRes) d += ' · ' + ((hint && hint.name) || 'no candidate on screen');   // the Results page does not set SD_CURRENT, so it passes the name itself
+  else if (c && c.row) {
     const r = c.row;
     d += ' · ' + _nameOf(r) + (String(r[COL.PAY_REF] || '').trim() ? ' · ' + String(r[COL.PAY_REF]).trim() : '') + ' · payment ' + (String(r[COL.PAY_STATUS] || '').trim() || 'pending');
   } else d += ' · no candidate on screen';
+  if (hint && hint.file) d += ' · saved as PDF';
   logEvent('print', d);
 }
 window.logPrint = logPrint;
+// The auto-fit zoom (slip-desk.html) shrinks the whole page on narrower windows. Measured positions are in screen pixels, but left / top / width set from script are in the page's own (shrunk) pixels, so dropdowns divide by this number to land where they were measured.
+window.sdZoom = function () { const n = document.querySelector('nav'), z = n && n.offsetWidth ? n.getBoundingClientRect().width / n.offsetWidth : 1; return z > 0.3 && z < 3 ? z : 1; };
+// ── Slip PDF: one click on Print saves the slip as an A4 PDF named "<Slip type> - <Candidate name>.pdf" ──
+// The Registration, Exam and Result pages call this from their Print button. Ctrl+P still opens the browser's own print window.
+// o = { root, kind, name, breakBefore, hideCss, btn, say(text, colour), fallback() }
+function _slipFileName(kind, name) {
+  const n = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80);
+  return kind + ' - ' + (n || 'Candidate') + '.pdf';
+}
+function _slipPicToData(src) {   // a copy of one slip picture that the PDF is allowed to use; null when the browser blocks it
+  return new Promise(res => {
+    const im = new Image(), t = setTimeout(() => res(null), 8000);
+    im.crossOrigin = 'anonymous';
+    im.onload = () => { clearTimeout(t); try { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); res(c.toDataURL('image/png')); } catch (e) { res(null); } };
+    im.onerror = () => { clearTimeout(t); res(null); };
+    im.src = src;
+  });
+}
+async function _slipBuildPdf(o, picMap, hideBlocked, level) {   // level 0 = normal; 1 = also drops hairline/pseudo-element backgrounds; 2 = also draws through the browser itself
+  const H2C = window.html2canvas, JsPDF = window.jspdf && window.jspdf.jsPDF, root = o.root;
+  const cssW = root.offsetWidth || 794, live = root.getBoundingClientRect();
+  const scale = Math.max(1.5, Math.min(3, Math.sqrt(16e6 / (cssW * Math.max(root.scrollHeight, 1)))));
+  const canvas = await H2C(root, {
+    scale: scale, useCORS: true, backgroundColor: '#ffffff', logging: false, imageTimeout: 15000, scrollX: 0, scrollY: 0, foreignObjectRendering: level >= 2,
+    onclone: cd => {
+      const st = cd.createElement('style');   // what the browser's print window hides is hidden here too
+      st.textContent = '.no-print{display:none!important}' + (o.hideCss || '') + (level >= 1 ? '*::before,*::after{background-image:none!important}' : '');
+      cd.head.appendChild(st);
+      // a gradient on a hairline (or zero-size) box makes the PDF tool stop with a "createPattern" error: draw those as a flat line instead
+      const cw = cd.defaultView, lim = level >= 1 ? 8 : 3;
+      cd.querySelectorAll('*').forEach(el => {
+        try {
+          const cs = cw.getComputedStyle(el); if (!cs.backgroundImage || cs.backgroundImage === 'none' || !/gradient/.test(cs.backgroundImage)) return;
+          const r = el.getBoundingClientRect(); if (r.width >= lim && r.height >= lim) return;
+          const col = (cs.backgroundImage.match(/rgba?\([^)]*\)/g) || []).find(c => !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c));
+          el.style.setProperty('background-image', 'none', 'important');
+          if (col) el.style.setProperty('background-color', col, 'important');
+        } catch (e) {}
+      });
+      cd.querySelectorAll('img').forEach(im => {
+        let d = picMap.get(im.currentSrc || im.src);
+        if (d === undefined) d = picMap.get(im.getAttribute("src"));
+        if (d === undefined) return;
+        if (d) {   // swap in the inlined copy (a fresh <img>, so no stale currentSrc)
+          const n = cd.createElement('img');
+          Array.from(im.attributes).forEach(a => { if (!/^(src|srcset|onerror|onload|crossorigin)$/i.test(a.name)) n.setAttribute(a.name, a.value); });
+          n.src = d; im.parentNode.replaceChild(n, im);
+        } else if (hideBlocked) im.style.visibility = 'hidden';
+      });
+    }
+  });
+  const k = canvas.width / cssW, cssH = canvas.height / k;
+  const cuts = [0];
+  if (o.breakBefore) {   // long slips split between blocks, not through the middle of one
+    const b = root.querySelector(o.breakBefore), y = b ? Math.round(b.getBoundingClientRect().top - live.top - 18) : 0;
+    if (y > 100 && y < cssH - 100) cuts.push(y);
+  }
+  cuts.push(cssH);
+  const mm = 210 / cssW, firstH = 297 / mm, nextH = (297 - 10) / mm, segs = [];
+  for (let i = 0; i < cuts.length - 1; i++) {
+    let y = cuts[i];
+    while (y < cuts[i + 1] - 2) {
+      const room = segs.length ? nextH : firstH, end = Math.min(cuts[i + 1], y + room * 1.01);
+      segs.push([y, end]); y = end;
+    }
+  }
+  const pdf = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+  segs.forEach((s, i) => {
+    const y0 = Math.round(s[0] * k), h = Math.max(1, Math.min(canvas.height, Math.round(s[1] * k)) - y0);
+    const c = document.createElement('canvas'); c.width = canvas.width; c.height = h;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, h); g.drawImage(canvas, 0, y0, canvas.width, h, 0, 0, canvas.width, h);
+    const data = c.toDataURL('image/jpeg', 0.95), top = i ? 10 : 0;
+    if (i) pdf.addPage('a4', 'p');
+    pdf.addImage(data, 'JPEG', 0, top, 210, Math.min(h / k * mm, 297 - top), undefined, 'FAST');
+  });
+  return pdf;
+}
+window.sdSlipPdf = async function (o) {
+  const file = _slipFileName(o.kind, o.name), btn = o.btn, old = btn ? btn.textContent : '';
+  const say = (t, c) => { try { if (o.say) o.say(t, c); } catch (e) {} };
+  if (btn) { btn.disabled = true; btn.textContent = 'Preparing PDF…'; }
+  try {
+    if (typeof window.html2canvas !== 'function' || !(window.jspdf && window.jspdf.jsPDF)) throw new Error('the PDF tools did not load, they need the internet');
+    const root = o.root, picMap = new Map(), missed = [];
+    const pics = Array.from(root.querySelectorAll('img')).filter(im => im.complete && im.naturalWidth > 0 && !/^data:/i.test(im.currentSrc || im.src));
+    for (const im of pics) {
+      const s = im.currentSrc || im.src;
+      if (!picMap.has(s)) picMap.set(s, await _slipPicToData(s));
+      if (im.getAttribute('src') && !picMap.has(im.getAttribute('src'))) picMap.set(im.getAttribute('src'), picMap.get(s));   // same copy, found by the address as written
+      if (!picMap.get(s)) missed.push(im.alt || 'a picture');
+    }
+    let pdf, dropped = false, lastErr;
+    // try the normal way first; if the PDF tool trips, retry more simply (hiding blocked pictures, dropping hairline backgrounds, then drawing through the browser)
+    for (const [hide, level] of [[false, 0], [true, 0], [true, 1], [true, 2]]) {
+      if (hide && !missed.length && level === 0) continue;
+      try { pdf = await _slipBuildPdf(o, picMap, hide, level); dropped = hide; lastErr = null; break; } catch (e) { lastErr = e; console.warn('Slip PDF attempt failed (level ' + level + '):', e); }
+    }
+    if (!pdf) throw lastErr || new Error('unknown error');
+    pdf.setProperties({ title: file.replace(/\.pdf$/, ''), subject: o.kind, creator: 'Slip Desk' });
+    pdf.save(file);
+    logPrint({ name: o.logName || o.name, file: file });
+    const lost = dropped ? Array.from(new Set(missed)) : [];
+    say(lost.length ? 'Saved ' + file + ', but these pictures could not be added: ' + lost.join(', ') + '. Check the slip before handing it over.' : 'Saved ' + file, lost.length ? '#7a5000' : '#155724');
+  } catch (e) {
+    console.warn('Slip PDF failed:', e);
+    say('The PDF was not saved: ' + (e && e.message ? e.message : 'unknown error') + '. Press Print Slip (PDF) again, or press Ctrl+P to print instead.', '#c0392b');   // never swap in the print window on its own: the button should only ever save a file
+  } finally { if (btn) { btn.textContent = old; btn.disabled = false; } }
+};
 function _resClass(r) {
   if (_isEvent(r)) return EV_CLASS[r.type] || 'ev-out';
   return /^Found/.test(r.result) ? (/pending/i.test(r.result) ? 'pend' : 'ok') : (/^No match/.test(r.result) ? 'miss' : 'multi');
@@ -455,7 +567,7 @@ const FOOTER_CONFIG = {
   hours:    '',                     // e.g. 'Mon – Fri, 8:00am – 4:00pm'
   address:  '',                     // e.g. 'Secretariat, Ibadan, Oyo State'
   year:     2026,
-  version:  'v1.105',
+  version:  'v1.126',
   // Social icons under the about text. Paste each full profile link into url; leave url '' to fall back to the site's home page, delete a line to remove the icon.
   // email: uses the email above (mailto) when set; whatsapp: uses the number above.
   social: [
@@ -1097,13 +1209,13 @@ window.clearStoredRegister = () => { idbDo('readwrite', st => st.delete('current
 function unloadRegister() {
   if (!ROWS) return;
   logEvent('fileoff', '“' + (REG_NAME || 'register') + '” · ' + ROWS.length.toLocaleString() + ' records cleared from this desk');
-  ROWS = null; HDR = []; REG_NAME = ''; REG_FP = null; LOADED_AT = null; window.REG_STATS = null; window.SD_CURRENT = null;
+  ROWS = null; HDR = []; SCORE_INFO = null; REG_NAME = ''; REG_FP = null; LOADED_AT = null; window.REG_STATS = null; window.SD_CURRENT = null;
   if (window.clearStoredRegister) window.clearStoredRegister();
   Object.keys(frames).forEach(k => {
     try {
       const w = frames[k].contentWindow, d = frames[k].contentDocument;
       if (typeof w.clearAll === 'function') w.clearAll();
-      if (k === 'registration' || k === 'exam') {   // these two start with their search boxes locked until a register is loaded
+      if (k === 'registration' || k === 'exam' || k === 'results') {   // these three start with their search boxes locked until a register is loaded
         if (typeof w.setRows === 'function') w.setRows([]);
         const ids = k === 'registration' ? ['query', 'findBtn'] : ['slipQuery', 'checkBtn'];
         ids.forEach(id => { const el = d.getElementById(id); if (el) el.disabled = true; });
@@ -1121,13 +1233,37 @@ window.restoreRegister = () => {
     if (rec && rec.buf && !ROWS) loadWorkbook(rec.buf, rec.name, { size: rec.size, mod: rec.mod, source: 'restore' });
   });
 };
+// ── Scores: an optional second sheet named "Results" ──
+// The register stays on the "Applications" sheet (its Subject 1..7 cells are the paper names). The "Results" sheet has the same layout, with the
+// score for each paper in the same Subject 1..7 cell. Each candidate is matched by Exam Number (Payment Ref if that is missing) and the scores are
+// kept on the row as row._scores (7 values, same order as Subject 1..7). The Result page reads them from there.
+function attachScores(wb, resName, rows) {
+  const rs = XLSX.utils.sheet_to_json(wb.Sheets[resName], { header: 1, defval: '', raw: true });
+  const rh = (rs[0] || []).map(h => String(h == null ? '' : h).trim().toLowerCase());
+  const sc = []; for (let k = 1; k <= 7; k++) { const i = rh.indexOf('subject ' + k); sc.push(i > -1 ? i : COL.SUBJ1 + k - 1); }
+  const key = v => String(v == null ? '' : v).trim().toUpperCase();
+  const byEx = new Map(), byRef = new Map();
+  let scored = 0;
+  rs.slice(1).forEach(r => {
+    const vals = sc.map(i => (r[i] == null ? '' : r[i]));
+    if (!vals.some(v => String(v).trim() !== '')) return;   // no scores on this row yet
+    scored++;
+    const ex = key(r[COL.EXAM_NUM]), rf = key(r[COL.PAY_REF]);
+    if (ex) byEx.set(ex, vals); if (rf) byRef.set(rf, vals);
+  });
+  let matched = 0;
+  rows.forEach(r => { const v = byEx.get(key(r[COL.EXAM_NUM])) || byRef.get(key(r[COL.PAY_REF])); if (v) { r._scores = v; matched++; } });
+  return { sheet: resName, scored: scored, matched: matched, total: rows.length };
+}
 function loadWorkbook(buf, fname, meta) {
   try {
     const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
-    const name = wb.SheetNames.indexOf('Applications') > -1 ? 'Applications' : wb.SheetNames[0];
+    const resName = wb.SheetNames.find(n => /^results?$/i.test(String(n).trim()));
+    const name = wb.SheetNames.indexOf('Applications') > -1 ? 'Applications' : (wb.SheetNames.find(n => n !== resName) || wb.SheetNames[0]);
     const all = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: true });
     HDR = (all[0] || []).map(h => String(h == null ? '' : h).trim());
     ROWS = all.slice(1).filter(r => r.length > COL.PAY_REF && (r[COL.PAY_REF] || r[COL.EXAM_NUM]));
+    SCORE_INFO = (resName && resName !== name) ? attachScores(wb, resName, ROWS) : null;
     REG_NAME = fname || name;
     recordRegisterLoad(buf, REG_NAME, meta, ROWS, name);
     if (!(meta && meta.source === 'restore')) idbSave({ buf: buf, name: REG_NAME, size: (meta && meta.size) || buf.byteLength, mod: (meta && meta.mod) || null });
@@ -1429,6 +1565,7 @@ function _statusKey(r) {
 }
 window.sdAnalysis = {
   render: renderBreakdown, attach: attachBreakdown, hasRows: () => !!ROWS, load: f => loadRegisterFile(f),
+  scoresSheet: () => SCORE_INFO,   // null, or { sheet, scored, matched, total } when the file has a Results sheet
   // Everything the Analysis page needs to list and group records (read only)
   data: () => ROWS ? { rows: ROWS, hdr: HDR, stats: _statsOf(ROWS), COL: COL, statusKey: _statusKey, nameOf: _nameOf, dobKey: _dobKey, fileName: REG_NAME } : null,
   lookup: q => searchDuplicate({ q: q }),
@@ -1458,16 +1595,16 @@ window.sdAnalysis = {
   });
   // Centre the panel under the pill; if that would run off screen, slide it back in and keep the pointer on the pill
   function place() {
-    const b = btn.getBoundingClientRect(), vw = document.documentElement.clientWidth, w = pop.offsetWidth, m = 12;
+    const z = window.sdZoom(), b = btn.getBoundingClientRect(), vw = window.innerWidth, w = pop.offsetWidth, wv = w * z, m = 12;
     const parent = (pop.offsetParent || document.querySelector('nav')).getBoundingClientRect();
     const cx = b.left + b.width / 2;
-    const left = Math.max(m, Math.min(cx - w / 2, vw - m - w));
+    const left = Math.max(m, Math.min(cx - wv / 2, vw - m - wv));
     pop.style.right = 'auto';
-    pop.style.left = (left - parent.left) + 'px';
-    pop.style.setProperty('--ax', Math.max(24, Math.min(w - 24, cx - left)) + 'px');
+    pop.style.left = ((left - parent.left) / z) + 'px';
+    pop.style.setProperty('--ax', Math.max(24, Math.min(w - 24, (cx - left) / z)) + 'px');
     if (window.matchMedia('(max-width:860px)').matches) {
       const nav = document.querySelector('nav').getBoundingClientRect();
-      pop.style.top = (b.bottom - nav.top + 14) + 'px';
+      pop.style.top = ((b.bottom - nav.top) / z + 14) + 'px';
     } else pop.style.top = '';
   }
   attachBreakdown(pop, document, close);
@@ -1519,6 +1656,31 @@ window.sdAnalysis = {
   window.sdBackToSchools = () => { window.sdSchoolPick = null; try { sessionStorage.removeItem('sd.schoolPick'); sessionStorage.removeItem('sd.schoolState'); } catch (e) {} show('print'); try { frames.print.contentWindow.sdBackFromSchool(); } catch (e) {} };   // ...and its Back button returns to the list of schools, zone still chosen
   window.sdSchoolInfo = k => { try { return frames.print.contentWindow.sdSchoolInfo(k); } catch (e) { return null; } };   // the school page reads a centre's figures through the shell
   window.sdSchoolSubjects = (k, st, d) => { try { return frames.print.contentWindow.sdSchoolSubjects(k, st, d); } catch (e) { return null; } };   // the papers of a centre, for the school page's subject list
+  // ── Short subject names for the candidate card under the search box (Registration, Exam and Result pages) ──
+  // Slips and PDFs keep the full names; only the card uses these. To add or change an abbreviation, edit this table.
+  // Each row: [pattern that matches the register's wording of the paper, full name, short name]. The first match wins.
+  // A subject that matches no row is shown in full, never dropped.
+  const SUBJECT_ABBR = [
+    [/financial\s+reg/i, 'Financial Regulations 2013 (PSR Vol. II)', 'Fin. Reg.'],
+    [/financial\s+memo/i, 'Financial Memoranda', 'Fin. Memo'],
+    [/public\s+service\s+rules|\bpsr\b/i, 'Public Service Rules (Vol.I) 2013', 'PSR'],
+    [/commission/i, 'Public Service Commission Regulations, 1978', 'PSCR'],
+    [/english/i, 'Use of English Language', 'English'],
+    [/general\s+paper/i, 'General Paper', 'Gen. Paper'],
+    [/computer/i, 'Computer Appreciation Test', 'Comp. App'],
+    [/local\s+gov(ernmen)?t\.?\s+staff|\blg\s+staff/i, 'Local Government Staff Regulations', 'LGSR']
+  ];
+  // Common Law and Local Legislation are two papers, but the register often writes them in one cell ("Common Law/Local Legislation"):
+  // for a Mainstream candidate that cell means Common Law, for a Local Govt candidate it means Local Legislation.
+  const SUBJECT_COMMON_LAW = ['Common Law', 'Com. Law'], SUBJECT_LOCAL_LEG = ['Local Legislation', 'Local Leg.'];
+  // subs: the subject cells as written in the register; isLocal: the candidate is Local Government staff. Returns [{ full, short }] in the same order.
+  window.sdSubjectShort = (subs, isLocal) => (subs || []).map(v => {
+    const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+    const cl = /common\s+law/i.test(s), ll = /local\s+legislation/i.test(s);
+    if (cl || ll) { const p = (cl && ll) ? (isLocal ? SUBJECT_LOCAL_LEG : SUBJECT_COMMON_LAW) : (cl ? SUBJECT_COMMON_LAW : SUBJECT_LOCAL_LEG); return { full: p[0], short: p[1] }; }
+    for (const a of SUBJECT_ABBR) if (a[0].test(s)) return { full: a[1], short: a[2] };
+    return { full: s, short: s };
+  });
   window.sdSchoolCounts = (k, c, s) => { try { return frames.print.contentWindow.sdSchoolCounts(k, c, s); } catch (e) { return null; } };   // Officers and Sub-Officers for the staff category and paper chosen on the school page
   window.sdSchoolSheet = (k, c, d, s, g) => { try { return frames.print.contentWindow.sdSchoolSheet(k, c, d, s, g); } catch (e) { return null; } };   // the attendance sheet the school page previews
   window.sdSchoolRecords = (k, c, d, g, z) => { try { return frames.print.contentWindow.sdSchoolRecords(k, c, d, g, z); } catch (e) { return null; } };   // the records list (names filled in) the school page previews in Records mode
@@ -1578,6 +1740,7 @@ show(location.hash.slice(1));
     if (gate && gate.classList.contains('on')) return null;
     if (frames.log.classList.contains('active')) { try { return frames.log.contentDocument.getElementById('lgQ'); } catch (e) { return null; } }
     if (frames.analysis.classList.contains('active') || frames.legal.classList.contains('active')) return null;
+    if (frames.results.classList.contains('active')) { try { return frames.results.contentDocument.getElementById('slipQuery'); } catch (e) { return null; } }
     const f = LASTTAB === 'exam' ? frames.exam : frames.registration;
     try { return f.contentDocument.getElementById(LASTTAB === 'exam' ? 'slipQuery' : 'query'); } catch (e) { return null; }
   }

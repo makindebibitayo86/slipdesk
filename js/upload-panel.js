@@ -27,16 +27,16 @@
     zs.textContent = n ? n.toLocaleString() + ' records loaded · or click to browse' : 'or click to browse';
   }
   function place() {                                          // same placement as the Records breakdown dropdown
-    const b = btn.getBoundingClientRect(), vw = document.documentElement.clientWidth, w = pop.offsetWidth, m = 12;
+    const z = window.sdZoom ? window.sdZoom() : 1, b = btn.getBoundingClientRect(), vw = window.innerWidth, w = pop.offsetWidth, wv = w * z, m = 12;   // z: the auto-fit zoom (see sdZoom in app.js)
     const parent = (pop.offsetParent || nav).getBoundingClientRect();
     const cx = b.left + b.width / 2;
-    const left = Math.max(m, Math.min(cx - w / 2, vw - m - w));
+    const left = Math.max(m, Math.min(cx - wv / 2, vw - m - wv));
     pop.style.right = 'auto';
-    pop.style.left = (left - parent.left) + 'px';
-    pop.style.setProperty('--ax', Math.max(24, Math.min(w - 24, cx - left)) + 'px');
+    pop.style.left = ((left - parent.left) / z) + 'px';
+    pop.style.setProperty('--ax', Math.max(24, Math.min(w - 24, (cx - left) / z)) + 'px');
     if (window.matchMedia('(max-width:860px)').matches) {
       const nr = nav.getBoundingClientRect();
-      pop.style.top = (b.bottom - nr.top + 14) + 'px';
+      pop.style.top = ((b.bottom - nr.top) / z + 14) + 'px';
     } else pop.style.top = '';
   }
 

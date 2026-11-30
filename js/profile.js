@@ -222,28 +222,47 @@
     if (restore && prevTab) { prevTab.classList.add('active'); if (window.moveTabDrop) window.moveTabDrop(true); }
   }
 
-  /* ---------- account menu: the pill opens a small dropdown (Profile / Sign out) ---------- */
+  /* ---------- account menu: the pill opens a small dropdown (Profile / Register / Sign out) ---------- */
   var menu = document.createElement('div'), menuIsOpen = false;
   var UIC = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>';
   var OUT = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>';
   var CK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 12.5 9.5 18 20 6.5"/></svg>';
+  var REG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>';
   menu.className = 'acctmenu'; menu.id = 'acctMenu'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Account');
   menu.innerHTML = '<button type="button" class="am-item prof" role="menuitem"><span class="am-ic">' + UIC + '</span><span class="am-tx"><b>Profile</b><small>Details and password</small></span><span class="am-ck">' + CK + '</span></button>' +
+    '<button type="button" class="am-item reg" role="menuitem" data-state="empty"><span class="am-ic">' + REG + '</span><span class="am-tx"><b>Load register</b><small>No register loaded yet</small></span><span class="am-st" aria-hidden="true"></span></button>' +
     '<button type="button" class="am-item out" role="menuitem"><span class="am-ic">' + OUT + '</span><span class="am-tx"><b>Sign out</b><small>Lock the desk</small></span></button>';
   document.body.appendChild(menu);
+  /* the Register row mirrors the (hidden) Load register button in the navbar: it shows the state, and a click on it does exactly what a click on that button did */
+  var loadBtn = document.getElementById('loadBtn'), regRow = menu.querySelector('.reg');
+  function onAnalysis() { return document.body.classList.contains('on-analysis') || !!document.querySelector('.tab[data-page="analysis"].active'); }
+  function syncReg() {
+    if (!loadBtn) return;
+    var st = loadBtn.dataset.state || 'empty', n = (window.sdUpload && window.sdUpload.count && window.sdUpload.count()) || 0;
+    var b = regRow.querySelector('b'), sm = regRow.querySelector('small');
+    var off = onAnalysis() && st !== 'loading';
+    b.textContent = st === 'loaded' ? 'Register' : st === 'loading' ? 'Loading register…' : 'Load register';
+    sm.textContent = off ? 'Use the button on the Analysis page'
+      : st === 'loaded' ? n.toLocaleString() + (n === 1 ? ' record' : ' records') + ' loaded'
+      : st === 'loading' ? 'Please wait' : st === 'error' ? 'That file could not be read · try again' : 'No register loaded yet';
+    regRow.dataset.state = st; document.body.dataset.reg = st;
+    if (off) regRow.setAttribute('aria-disabled', 'true'); else regRow.removeAttribute('aria-disabled');
+  }
+  if (loadBtn) { new MutationObserver(syncReg).observe(loadBtn, { attributes: true, attributeFilter: ['data-state'] }); syncReg(); }
   function items() { return Array.prototype.slice.call(menu.querySelectorAll('.am-item')); }
   function placeMenu() {
     /* centred on the pill and as wide as the pill (never narrower than the rows need); near a screen edge it slides in and the pointer keeps aiming at the pill's centre */
-    var r = so.getBoundingClientRect(), vw = document.documentElement.clientWidth;
-    var w = Math.max(240, Math.min(300, Math.round(r.width))), cx = r.left + r.width / 2;
-    var left = Math.max(12, Math.min(cx - w / 2, vw - w - 12));
-    menu.style.width = w + 'px'; menu.style.left = left + 'px'; menu.style.top = (r.bottom + 12) + 'px';
-    menu.style.setProperty('--ax', Math.max(22, Math.min(cx - left, w - 22)) + 'px');
+    /* the page can be shrunk by the auto-fit zoom: positions are measured in screen pixels but set in the page's own pixels, so they are divided by that zoom (window.sdZoom, js/app.js) */
+    var z = window.sdZoom ? window.sdZoom() : 1, r = so.getBoundingClientRect(), vw = window.innerWidth;
+    var w = Math.max(240, Math.min(300, Math.round(r.width / z))), wv = w * z, cx = r.left + r.width / 2;
+    var left = Math.max(12, Math.min(cx - wv / 2, vw - wv - 12));
+    menu.style.width = w + 'px'; menu.style.left = (left / z) + 'px'; menu.style.top = (r.bottom / z + 12) + 'px';
+    menu.style.setProperty('--ax', Math.max(22, Math.min((cx - left) / z, w - 22)) + 'px');
   }
   function menuOpen() {
     if (menuIsOpen) return;
     ['closeLogPop', 'closeRecPop', 'closeAnPop', 'closeUpPop'].forEach(function (n) { if (typeof window[n] === 'function') { try { window[n](); } catch (e) {} } });   // only one navbar dropdown open at a time
-    menu.querySelector('.prof').classList.toggle('cur', !page.hidden);
+    menu.querySelector('.prof').classList.toggle('cur', !page.hidden); syncReg();
     menu.hidden = false; menuIsOpen = true; placeMenu();   // js/sync.js dims the page behind it, like the other navbar dropdowns
     so.setAttribute('aria-expanded', 'true');
     setTimeout(function () { if (menuIsOpen) items()[0].focus({ preventScroll: true }); }, 30);
@@ -256,6 +275,11 @@
   so.addEventListener('click', function () { menuIsOpen ? menuClose() : menuOpen(); });
   so.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown' && !menuIsOpen) { e.preventDefault(); menuOpen(); } });
   menu.querySelector('.prof').addEventListener('click', function () { menuClose(); if (page.hidden) open(); else $('pfShowName').focus({ preventScroll: true }); });
+  regRow.addEventListener('click', function () {
+    if (regRow.getAttribute('aria-disabled') === 'true') { menuClose(true); return; }
+    menuClose();
+    setTimeout(function () { if (loadBtn) loadBtn.click(); }, 0);   // opens the Records breakdown (register loaded) or the Load register panel, under the account pill
+  });
   menu.querySelector('.out').addEventListener('click', function () { menuClose(); guard(function () { if (window.sdSignOut) window.sdSignOut(); }); });
   menu.addEventListener('keydown', function (e) {
     var it = items(), i = it.indexOf(document.activeElement);

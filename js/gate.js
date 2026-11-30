@@ -435,7 +435,7 @@
   }
   function watchFrames() {
     watch(document); watchPrint(window);
-    ['f-registration', 'f-exam', 'f-log', 'f-analysis', 'f-legal', 'f-print'].forEach(function (id) {
+    ['f-registration', 'f-exam', 'f-results', 'f-log', 'f-analysis', 'f-legal', 'f-print'].forEach(function (id) {
       var f = document.getElementById(id); if (!f) return;
       try { watch(f.contentDocument); watchPrint(f.contentWindow); } catch (e) {}
       try { var inner = f.contentDocument && f.contentDocument.getElementById('slipFrame'); if (inner) { watch(inner.contentDocument); watchPrint(inner.contentWindow); } } catch (e) {}

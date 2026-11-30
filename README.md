@@ -10,7 +10,7 @@ No server, build step, or install is needed. Everything runs in the browser.
 - **Staff sign-in** with per-user accounts, forced password change on first use, lockout after repeated wrong attempts, and auto-lock after 5 minutes idle
 - **Load register** from an Excel file (browse or drag and drop, with progress and replace confirmation)
 - **Candidate search** by name, payment reference, exam number, or phone number
-- **Registration Slip** and **Exam Slip** (the Exam Slip stays locked until payment is confirmed)
+- **Registration Slip**, **Exam Slip** and **Result Slip** (the Exam Slip stays locked until payment is confirmed). One click on **Print Slip (PDF)** saves the slip as an A4 PDF named like `Exam Slip - Candidate Name.pdf` (Ctrl+P still opens the browser print window)
 - **Analysis** page for register breakdowns
 - **Activity Log** that records actions under each officer's name
 - **Idle "notch"**: the tab bar folds into a countdown / clock / weather pill
@@ -21,7 +21,7 @@ No server, build step, or install is needed. Everything runs in the browser.
 1. Download or clone this repository (keep all folders together).
 2. Open `slip-desk.html` in a browser (double-click is enough).
 
-> Internet is needed for the Excel reader library (SheetJS), Google Fonts, and the weather slide (open-meteo.com). Without internet, the weather slide is skipped.
+> Internet is needed for the Excel reader library (SheetJS), the PDF libraries (jsPDF, html2canvas), Google Fonts, and the weather slide (open-meteo.com). Without internet, the weather slide is skipped, and Print Slip falls back to the browser print window.
 
 ## Project structure
 
@@ -35,6 +35,7 @@ js/
   upload-panel.js     "Load register" panel (browse, drag and drop, progress)
   nav-notch.js        Idle notch (tab bar -> countdown / clock / weather)
   sync.js             Small helper (dims page when a navbar dropdown is open)
+  slip-assets.js      Pictures the slip PDFs need (Oyo State logo) stored inside the code, so the PDF works when opened by double-click
 pages/                One file per page: Registration, Exam, Analysis, Log, Legal, Print
 assets/               Crest, sign-in backgrounds, staff avatars
 assets/icons/         Favicons and app icons

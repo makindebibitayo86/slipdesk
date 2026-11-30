@@ -170,3 +170,20 @@ body.on-profile main iframe{display:none!important}
 @media(prefers-reduced-motion:reduce){#profilePage .pf-overlay,#profilePage .pf-sheet,.pf-toast{animation:none}#profilePage .pf-dock{transition:none}}
 /* the site footer (added to this document by js/app.js) belongs to the Profile page only; the other pages carry their own copy inside their frames */
 body:not(.on-profile)>#slipFooter{display:none}
+/* Register row in the account menu (Profile / Register / Sign out) and the small status dot on the account pill */
+.acctmenu .am-st{flex:none;width:9px;height:9px;border-radius:50%;background:#c4962a;box-shadow:0 0 0 3px rgba(196,150,42,.2)}
+.acctmenu .reg[data-state=loaded] .am-st{background:#2fa355;box-shadow:0 0 0 3px rgba(47,163,85,.2)}
+.acctmenu .reg[data-state=error] .am-st{background:#d9503f;box-shadow:0 0 0 3px rgba(217,80,63,.2)}
+.acctmenu .reg[data-state=loading] .am-st{background:#6d1f2e;animation:amPulse 1s ease-in-out infinite}
+.acctmenu .reg[data-state=loaded] .am-ic{background:linear-gradient(145deg,#2fa355,#1f8a40)}
+.acctmenu .reg[data-state=empty] .am-ic{background:linear-gradient(145deg,#d1a233,#b88a1f)}
+.acctmenu .reg[data-state=error] .am-ic{background:linear-gradient(145deg,#d9503f,#b83227)}
+.acctmenu .am-item[aria-disabled=true]{opacity:.55;cursor:default}
+.acctmenu .am-item[aria-disabled=true]:hover{background:none}
+@keyframes amPulse{50%{opacity:.3}}
+.signoutbtn::after{content:"";position:absolute;left:34px;bottom:7px;width:11px;height:11px;border-radius:50%;box-sizing:border-box;border:2px solid #4a1020;background:#c4962a;z-index:2;pointer-events:none}
+body[data-reg=loaded] .signoutbtn::after{background:#3ecf6a}
+body[data-reg=empty] .signoutbtn::after{background:#e2b84d;animation:amPulse 1.6s ease-in-out infinite}
+body[data-reg=error] .signoutbtn::after{background:#f06a58}
+body[data-reg=loading] .signoutbtn::after{background:#fff;animation:amPulse 1s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.signoutbtn::after,.acctmenu .reg .am-st{animation:none!important}}

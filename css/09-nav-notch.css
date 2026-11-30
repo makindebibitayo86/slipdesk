@@ -105,3 +105,6 @@
 
 /* phones / narrow windows: the bar is full width there, so the notch is switched off */
 @media(max-width:860px){.tabs.idle{width:auto!important}}
+
+/* Tab names never wrap onto a second line, not even for a moment while the bar folds into the notch or opens again (the tabs would otherwise squeeze below the width of their words) */
+@media(min-width:861px){.tabs .tab,.tabs .tab *{white-space:nowrap}.tabs .tab{flex-shrink:0}}
