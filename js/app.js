@@ -571,7 +571,7 @@ const FOOTER_CONFIG = {
   hours:    '',                     // e.g. 'Mon – Fri, 8:00am – 4:00pm'
   address:  '',                     // e.g. 'Secretariat, Ibadan, Oyo State'
   year:     2026,
-  version:  'v1.137',
+  version:  'v1.138',
   // Social icons under the about text. Paste each full profile link into url; leave url '' to fall back to the site's home page, delete a line to remove the icon.
   // email: uses the email above (mailto) when set; whatsapp: uses the number above.
   social: [
@@ -1575,7 +1575,7 @@ window.sdAnalysis = {
   lookup: q => searchDuplicate({ q: q }),
   // Open one register row straight on the slip that is ready: confirmed -> Exam Slip, otherwise Registration Slip
   open: (idx, q) => routeTo(idx, q),
-  logPrintList: (n, c, what) => logEvent('print', 'Attendance list · ' + Number(n).toLocaleString() + (n === 1 ? ' confirmed candidate' : ' confirmed candidates') + ' · ' + what),
+  logPrintList: (n, c, what) => logEvent('print', (/^Downloaded zone candidate records/.test(what) ? 'Candidate records' : 'Attendance list') + ' · ' + Number(n).toLocaleString() + (n === 1 ? ' confirmed candidate' : ' confirmed candidates') + ' · ' + what),
   logDownload: (n, what) => logEvent('recdl', 'Downloaded ' + Number(n).toLocaleString() + (n === 1 ? ' record' : ' records') + ' from Analysis as Excel · ' + what)
 };
 (function () {
