@@ -194,13 +194,13 @@ function logPrint(hint) {
 window.logPrint = logPrint;
 // The auto-fit zoom (slip-desk.html) shrinks the whole page on narrower windows. Measured positions are in screen pixels, but left / top / width set from script are in the page's own (shrunk) pixels, so dropdowns divide by this number to land where they were measured.
 window.sdZoom = function () { const n = document.querySelector('nav'), z = n && n.offsetWidth ? n.getBoundingClientRect().width / n.offsetWidth : 1; return z > 0.3 && z < 3 ? z : 1; };
-// ── Slip PDF: one click on Print saves the slip as an A4 PDF named "<Slip type> - <Candidate name>.pdf" ──
+// ── Slip PDF: one click on Print saves the slip as an A4 PDF named "<Candidate name> - <Slip type>.pdf" ──
 // The Registration, Exam and Result pages call this from their Print button. Ctrl+P still opens the browser's own print window.
 // o = { root, kind, name, breakBefore, hideCss, btn, say(text, colour), fallback() }
-function _slipFileName(kind, name) {
-  const n = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80);
-  return kind + ' - ' + (n || 'Candidate') + '.pdf';
-}
+// One naming rule for every file the desk saves: "<Name> - <Kind>.<ext>", e.g. "Ciroma Adekunle - Exam Slip.pdf", "Eruwa Zone Mainstream - Zonal Return Sheet.pdf"
+window.sdFileClean = function (s, max) { return String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, max || 80); };
+window.sdFileName = function (kind, name, ext, fallback) { return (window.sdFileClean(name) || fallback || 'Candidate') + ' - ' + kind + '.' + (ext || 'pdf'); };
+function _slipFileName(kind, name) { return window.sdFileName(kind, name, 'pdf', 'Candidate'); }
 function _slipPicToData(src) {   // a copy of one slip picture that the PDF is allowed to use; null when the browser blocks it
   return new Promise(res => {
     const im = new Image(), t = setTimeout(() => res(null), 8000);
@@ -419,7 +419,16 @@ function renderLog(bump) {
   });
   _lpFill(ul, Math.min(shown.length, 15));
 }
-function downloadLog(list) {
+// The log file is named after what is in it: "Escalated Registration - 2026-12-01.xlsx", "Activity Log - 2026-12-01.xlsx".
+// meta (from the Activity log page's filters): { cat, user, from, to }. A chosen user and a date range are added to the name.
+const _LOG_NAMES = { search: 'Searches', pending: 'Pending Registration', escalated: 'Escalated Registration', signin: 'Sign-ins', signout: 'Sign-outs and Locks', fail: 'Failed Sign-ins', print: 'Printing', file: 'Register Files', admin: 'Log Actions' };
+function _logFileName(meta) {
+  meta = meta || {};
+  const d = new Date(), today = d.getFullYear() + '-' + _p2(d.getMonth() + 1) + '-' + _p2(d.getDate());
+  const when = meta.from && meta.to ? (meta.from === meta.to ? meta.from : meta.from + ' to ' + meta.to) : meta.from ? 'from ' + meta.from : meta.to ? 'to ' + meta.to : today;
+  return [_LOG_NAMES[meta.cat] || 'Activity Log', meta.user, when].map(x => window.sdFileClean(x, 60)).filter(Boolean).join(' - ') + '.xlsx';
+}
+function downloadLog(list, meta) {
   list = Array.isArray(list) ? list : SLOG;
   if (!list.length) return;
   const head = ['No.', 'Date & time', 'User', 'Activity', 'What was typed', 'Matched by', 'Result', 'Candidate', 'Payment ref', 'Exam number', 'Payment status', 'Opened on', 'Details', 'Register file', 'Register version'];
@@ -427,8 +436,7 @@ function downloadLog(list) {
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = [6, 20, 28, 18, 26, 18, 26, 32, 16, 16, 18, 14, 70, 22, 18].map(w => ({ wch: w }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Activity Log');
-  const d = new Date();
-  XLSX.writeFile(wb, 'SlipDesk-ActivityLog-' + d.getFullYear() + '-' + _p2(d.getMonth() + 1) + '-' + _p2(d.getDate()) + '.xlsx');
+  XLSX.writeFile(wb, _logFileName(Array.isArray(list) && list !== SLOG ? meta : null));
   logEvent('logdl', 'Downloaded ' + list.length.toLocaleString() + (list.length === 1 ? ' entry' : ' entries') + ' as Excel' + (list === SLOG ? '' : ' (filtered view)'));
 }
 (function () {
@@ -571,7 +579,7 @@ const FOOTER_CONFIG = {
   hours:    '',                     // e.g. 'Mon – Fri, 8:00am – 4:00pm'
   address:  '',                     // e.g. 'Secretariat, Ibadan, Oyo State'
   year:     2026,
-  version:  'v1.138',
+  version:  'v1.142',
   // Social icons under the about text. Paste each full profile link into url; leave url '' to fall back to the site's home page, delete a line to remove the icon.
   // email: uses the email above (mailto) when set; whatsapp: uses the number above.
   social: [

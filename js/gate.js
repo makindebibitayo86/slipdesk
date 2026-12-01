@@ -57,7 +57,7 @@
   var msg = document.getElementById('gateMsg'), sub = document.getElementById('gateSub');
   var nav = document.querySelector('nav'), main = document.querySelector('main');
   var soAv = document.getElementById('soAv'), soWho = document.getElementById('soWho'), soName = document.getElementById('soName'), soBtn = document.getElementById('signOutBtn');
-  var locked = true, idleT = null, fails = 0, lockoutUntil = 0, lockoutT = null, lastBeat = 0, busy = false;
+  var locked = true, idleT = null, warnT = null, warnTick = null, warnEl = null, warnOn = false, lastReset = 0, fails = 0, lockoutUntil = 0, lockoutT = null, lastBeat = 0, busy = false;
   // Failed-attempt state survives page refreshes (kept in this browser). Pauses grow each round: 30s, 2m, 10m, 30m, then 1h.
   var LOCK_KEY = 'slipdesk.lock.v1', PAUSES = [30, 120, 600, 1800, 3600];
   function readLock() { try { var o = JSON.parse(localStorage.getItem(LOCK_KEY) || '{}') || {}; return { fails: +o.fails || 0, round: +o.round || 0, until: +o.until || 0 }; } catch (e) { return { fails: 0, round: 0, until: 0 }; } }
@@ -172,7 +172,7 @@
     }
   }
   function lock(reason) {
-    clearTimeout(idleT); locked = true;
+    clearTimeout(idleT); clearTimeout(warnT); warnHide(); locked = true;
     var u = window.SD_USER;
     try { if (window.sdOnLock) window.sdOnLock(); } catch (e) {}   // closes the account menu and the Profile page (js/profile.js)
     if (u) {
@@ -423,11 +423,40 @@
   document.addEventListener('focusin', function (e) { if (locked && !gate.contains(e.target)) pw.focus(); });
 
   // ── idle tracking (also inside the iframes, which don't bubble events to this page) ──
-  function resetIdle() { if (locked) return; clearTimeout(idleT); idleT = setTimeout(function () { lock('idle'); }, IDLE_MS); beat(false); }
+  // A warning shows for the last minute before the idle lock; any activity (or the Stay signed in button) cancels both.
+  var WARN_MS = 60 * 1000;
+  function warnBox() {
+    if (warnEl) return warnEl;
+    var st = document.createElement('style');
+    st.textContent = '#idleWarn{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 32px);padding:12px 14px 12px 18px;border-radius:14px;background:#350d18;color:#fff;border:2px solid #c4962a;box-shadow:0 14px 34px -10px rgba(0,0,0,.55);font:600 14px "DM Sans",Arial,sans-serif}#idleWarn[hidden]{display:none}#idleWarn b{color:#f2d58a;font-variant-numeric:tabular-nums}#idleWarn button{height:36px;padding:0 16px;border:0;border-radius:10px;background:#c4962a;color:#350d18;font:700 13px "DM Sans",Arial,sans-serif;cursor:pointer;white-space:nowrap}#idleWarn button:hover{background:#d9ab3d}';
+    document.head.appendChild(st);
+    warnEl = document.createElement('div'); warnEl.id = 'idleWarn'; warnEl.setAttribute('role', 'alert'); warnEl.hidden = true;
+    warnEl.innerHTML = '<span>Locking the desk in <b id="idleSec">1:00</b> because of inactivity.</span><button type="button" id="idleStay">Stay signed in</button>';
+    document.body.appendChild(warnEl);
+    warnEl.querySelector('#idleStay').addEventListener('click', function () { resetIdle(true); });
+    return warnEl;
+  }
+  function warnShow() {
+    if (locked) return;
+    warnOn = true; var el = warnBox(), end = Date.now() + WARN_MS, s = el.querySelector('#idleSec');
+    function tick() { var left = Math.max(0, Math.round((end - Date.now()) / 1000)); s.textContent = Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2); }
+    tick(); el.hidden = false; clearInterval(warnTick); warnTick = setInterval(tick, 500);
+  }
+  function warnHide() { warnOn = false; clearInterval(warnTick); warnTick = null; if (warnEl) warnEl.hidden = true; }
+  function resetIdle(force) {   // force: the Stay signed in button; events call onAct, which passes nothing
+    if (locked) return;
+    var now = Date.now(); lastActive = now;
+    if (force !== true && !warnOn && now - lastReset < 1000) return;   // mouse moves fire constantly: re-arming once a second is plenty
+    lastReset = now; clearTimeout(idleT); clearTimeout(warnT); if (warnOn) warnHide();
+    warnT = setTimeout(warnShow, IDLE_MS - WARN_MS);
+    idleT = setTimeout(function () { lock('idle'); }, IDLE_MS);
+    beat(false);
+  }
+  function onAct() { resetIdle(); }
   var EVTS = ['mousemove', 'mousedown', 'keydown', 'wheel', 'scroll', 'touchstart', 'click', 'input'];
   function watch(doc) {
     if (!doc || doc.__gateWatched) return; doc.__gateWatched = true;
-    EVTS.forEach(function (ev) { doc.addEventListener(ev, resetIdle, { passive: true, capture: true }); });
+    EVTS.forEach(function (ev) { doc.addEventListener(ev, onAct, { passive: true, capture: true }); });
   }
   function watchPrint(win) {
     if (!win) return;
@@ -441,7 +470,13 @@
       try { var inner = f.contentDocument && f.contentDocument.getElementById('slipFrame'); if (inner) { watch(inner.contentDocument); watchPrint(inner.contentWindow); } } catch (e) {}
     });
   }
-  watchFrames(); setInterval(watchFrames, 1500);
+  function watchAct(doc, depth) {   // activity only: every frame at every depth, so typing in a sheet or preview counts as being at the desk
+    if (!doc || depth > 5) return;
+    watch(doc);
+    [].forEach.call(doc.querySelectorAll('iframe'), function (f) { try { watchAct(f.contentDocument, depth + 1); } catch (e) {} });
+  }
+  function watchAll() { watchAct(document, 0); }
+  watchFrames(); watchAll(); setInterval(function () { watchFrames(); watchAll(); }, 1000);
   var lastActive = Date.now();
   ['mousemove', 'keydown', 'click', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, function () { lastActive = Date.now(); }, true); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden && !locked && Date.now() - lastActive > IDLE_MS) lock('idle'); });
