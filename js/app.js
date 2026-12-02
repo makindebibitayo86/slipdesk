@@ -471,13 +471,13 @@ function downloadLog(list, meta) {
     if (window.closeUpPop) window.closeUpPop();
     releaseLock(); renderLog();
     pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
-    const nav = document.querySelector('nav').getBoundingClientRect(), bar = document.querySelector('.tabs').getBoundingClientRect(), b = btn.getBoundingClientRect();
-    const half = pop.offsetWidth / 2;
+    const z = window.sdZoom(), nav = document.querySelector('nav').getBoundingClientRect(), bar = document.querySelector('.tabs').getBoundingClientRect(), b = btn.getBoundingClientRect();   // z: the auto-fit zoom (see sdZoom): measured in screen pixels, set in the page's own pixels
+    const half = pop.offsetWidth * z / 2;
     const cx = Math.max(half + 12, Math.min(b.left + b.width / 2, window.innerWidth - half - 12));
-    pop.style.left = (cx - nav.left) + 'px';
-    pop.style.top = (bar.bottom - nav.top + 12) + 'px';
+    pop.style.left = ((cx - nav.left) / z) + 'px';
+    pop.style.top = ((bar.bottom - nav.top) / z + 12) + 'px';
     const pr = pop.getBoundingClientRect();
-    pop.style.setProperty('--ax', Math.max(24, Math.min(pr.width - 24, b.left + b.width / 2 - pr.left)) + 'px');
+    pop.style.setProperty('--ax', Math.max(24, Math.min(pr.width - 24, b.left + b.width / 2 - pr.left)) / z + 'px');
   }
   window.addEventListener('resize', close);
   document.addEventListener('click', e => { if (!pop.hidden && !pop.contains(e.target)) outClose(); });
@@ -589,7 +589,7 @@ const FOOTER_CONFIG = {
   hours:    '',                     // e.g. 'Mon – Fri, 8:00am – 4:00pm'
   address:  '',                     // e.g. 'Secretariat, Ibadan, Oyo State'
   year:     2026,
-  version:  'v1.157',
+  version:  'v1.158',
   // Social icons under the about text. Paste each full profile link into url; leave url '' to fall back to the site's home page, delete a line to remove the icon.
   // email: uses the email above (mailto) when set; whatsapp: uses the number above.
   social: [
@@ -1666,13 +1666,13 @@ window.sdAnalysis = {
     const cur = current();
     pop.querySelectorAll('[data-an]').forEach(b => { b.classList.toggle('on', b.dataset.an === cur); });
     pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
-    const nav = document.querySelector('nav').getBoundingClientRect(), bar = document.querySelector('.tabs').getBoundingClientRect(), b = btn.getBoundingClientRect();
-    const half = pop.offsetWidth / 2;
+    const z = window.sdZoom(), nav = document.querySelector('nav').getBoundingClientRect(), bar = document.querySelector('.tabs').getBoundingClientRect(), b = btn.getBoundingClientRect();   // z: the auto-fit zoom (see sdZoom): measured in screen pixels, set in the page's own pixels
+    const half = pop.offsetWidth * z / 2;
     const cx = Math.max(half + 12, Math.min(b.left + b.width / 2, window.innerWidth - half - 12));
-    pop.style.left = (cx - nav.left) + 'px';
-    pop.style.top = (bar.bottom - nav.top + 12) + 'px';
+    pop.style.left = ((cx - nav.left) / z) + 'px';
+    pop.style.top = ((bar.bottom - nav.top) / z + 12) + 'px';
     const pr = pop.getBoundingClientRect();
-    pop.style.setProperty('--ax', Math.max(24, Math.min(pr.width - 24, b.left + b.width / 2 - pr.left)) + 'px');
+    pop.style.setProperty('--ax', Math.max(24, Math.min(pr.width - 24, b.left + b.width / 2 - pr.left)) / z + 'px');
     const first = pop.querySelector('.on') || pop.querySelector('[data-an]'); if (first) first.focus();
   });
   window.sdOpenSchool = pick => { window.sdSchoolPick = pick; try { sessionStorage.setItem('sd.schoolPick', JSON.stringify(pick)); sessionStorage.removeItem('sd.schoolState'); } catch (e) {} show('school'); };   // a school row on Attendances opens that school's own page
