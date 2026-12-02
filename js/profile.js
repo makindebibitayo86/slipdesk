@@ -222,6 +222,8 @@
     if (restore && prevTab) { prevTab.classList.add('active'); if (window.moveTabDrop) window.moveTabDrop(true); }
   }
 
+  window.sdProfileOpen = open; window.sdProfileIsOpen = function () { return !page.hidden; };   // read by js/app.js so a refresh stays on the Profile page
+
   /* ---------- account menu: the pill opens a small dropdown (Profile / Register / Sign out) ---------- */
   var menu = document.createElement('div'), menuIsOpen = false;
   var UIC = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>';

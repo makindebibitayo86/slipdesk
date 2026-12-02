@@ -14,6 +14,7 @@ const frames = {
 };
 let ROWS = null, HDR = [], SCORE_INFO = null;   // SCORE_INFO: set when the file has a Results sheet (see attachScores)
 var LASTTAB = 'registration';
+var SD_SUB = (location.hash === '#scoresheet') ? 'scoresheet' : null;   // the Score Sheet is its own address (#scoresheet) on top of the Print page
 
 // ── Keep both slip panels the same height, so switching pages never changes the page length ──
 function syncPanelHeights() {   // each panel now ends where its own slip ends: clear any forced height
@@ -23,11 +24,13 @@ let _shT; function queueSyncPanels() { cancelAnimationFrame(_shT); _shT = reques
 window.queueSyncPanels = queueSyncPanels;
 // ── Navigation ──
 function show(page) {
+  if (page === 'scoresheet') { SD_SUB = 'scoresheet'; page = 'print'; }
   if (page === 'school' && !window.sdSchoolPick) {   // the school chosen survives a refresh or a sign-in (this tab only); with none remembered there is nothing to open
     try { window.sdSchoolPick = JSON.parse(sessionStorage.getItem('sd.schoolPick') || 'null'); } catch (e) { window.sdSchoolPick = null; }
     if (!window.sdSchoolPick) page = 'print';
   }
   if (!frames[page]) page = 'registration';
+  CURPAGE = page;
   if (page === 'registration' || page === 'exam') LASTTAB = page;   // the slip page the Back button returns to
   // Switching tabs keeps whatever is on each one (search box, results, slip).
   Object.keys(frames).forEach(k => frames[k].classList.toggle('active', k === page));
@@ -37,7 +40,8 @@ function show(page) {
   if (page === 'school') { if (window.closeRecPop) window.closeRecPop(); try { frames.school.contentWindow.renderSchool(); frames.school.contentWindow.scrollTo(0, 0); } catch (e) {} }   // the school page reads the school picked on Attendances each time it opens
   if (page === 'analysis') { if (window.closeRecPop) window.closeRecPop(); try { frames.analysis.contentWindow.renderAnalysis(); } catch (e) {} }   // the Analysis page replaces the breakdown dropdown
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.page === ((page === 'print' || page === 'attendance' || page === 'school') ? 'analysis' : page)));   // the Print page belongs to Analysis, so that tab stays lit
-  if (location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
+  const hn = (page === 'print' && SD_SUB) ? SD_SUB : page;
+  if (location.hash !== '#' + hn) history.replaceState(null, '', '#' + hn);
   document.getElementById('logBtn').classList.toggle('on', page === 'log');
   if (page === 'log') document.getElementById('logBtn').setAttribute('aria-current', 'page'); else document.getElementById('logBtn').removeAttribute('aria-current');
   if (page === 'log') renderLogPage();
@@ -66,7 +70,7 @@ function routeTo(idx, q, from) {
     const row = ROWS && ROWS[idx]; if (!row) return;
     const paid = _isPaidStatus(row[COL.PAY_STATUS]);
     const target = paid ? 'exam' : 'registration';
-    window.SD_CURRENT = { row: row, tab: target };
+    window.SD_CURRENT = { row: row, tab: target, idx: idx, q: q };
     if (from !== 'results') {
       logSearch({ q: q, res: paid ? 'Found — payment confirmed' : 'Found — payment pending', row: row, opened: paid ? 'Exam Slip' : 'Registration Slip' });
       show(target);
@@ -85,7 +89,13 @@ function clearBoth() {
   Object.keys(frames).forEach(k => { try { frames[k].contentWindow.clearAll(); } catch (e) {} });
 }
 document.querySelectorAll('.tab:not(#logBtn):not(#anBtn)').forEach(t => t.addEventListener('click', () => show(t.dataset.page)));
-window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+window.sdRoute = h => { SD_SUB = h; if (CURPAGE !== 'print') return; const want = h || 'print'; if (location.hash !== '#' + want) history.pushState(null, '', '#' + want); };   // the Score Sheet tells the address when it opens or closes
+window.addEventListener('hashchange', () => {
+  const h = location.hash.slice(1);
+  if (h === 'scoresheet') { show('print'); try { frames.print.contentWindow.sdMsSync(true); } catch (e) {} }
+  else if (h === 'print') { SD_SUB = null; show('print'); try { frames.print.contentWindow.sdMsSync(false); } catch (e) {} }
+  else show(h);
+});
 
 
 // ── Search log ──
@@ -579,7 +589,7 @@ const FOOTER_CONFIG = {
   hours:    '',                     // e.g. 'Mon – Fri, 8:00am – 4:00pm'
   address:  '',                     // e.g. 'Secretariat, Ibadan, Oyo State'
   year:     2026,
-  version:  'v1.148',
+  version:  'v1.152',
   // Social icons under the about text. Paste each full profile link into url; leave url '' to fall back to the site's home page, delete a line to remove the icon.
   // email: uses the email above (mailto) when set; whatsapp: uses the number above.
   social: [
@@ -1282,6 +1292,7 @@ function loadWorkbook(buf, fname, meta) {
     LOADED_AT = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     Object.keys(frames).forEach(push);
     updateFooterStatus();
+    if (!VIEW_DONE) setTimeout(applyView, 60);   // a refresh: the register is back, so put the page back as it was
     const info = { count: ROWS.length, sheet: name, at: LOADED_AT };
     finishProgress(() => setLoadState('loaded', info));
   } catch (err) { stopProgress(); setLoadState('error', { detail: err.message }); logEvent('fileerr', '“' + (fname || 'file') + '” could not be read: ' + (err && err.message ? err.message : 'unknown error')); }
@@ -1710,6 +1721,60 @@ window.sdAnalysis = {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) { close(); btn.focus(); } });
   Object.keys(frames).forEach(k => frames[k].addEventListener('load', () => { try { frames[k].contentDocument.addEventListener('click', close); } catch (e) {} }));
 })();
+
+// ── Stay on the same page, and the same place on it, after a refresh ──
+// Saved for this tab only (sessionStorage) as the page is left or refreshed, and put back once the register has come back from the browser's store.
+// The page itself comes from the address (#page); this adds the Profile page, the candidate on screen, scroll positions, and whatever a page
+// reports through window.sdGetState() / window.sdSetState() (Print and Analysis do, see their files).
+const VIEW_KEY = 'sd.view';
+var CURPAGE = 'registration', VIEW_PENDING = null, VIEW_DONE = false;
+try { VIEW_PENDING = JSON.parse(sessionStorage.getItem(VIEW_KEY) || 'null'); } catch (e) { VIEW_PENDING = null; }
+function viewSnapshot() {
+  const v = { page: CURPAGE, profile: !!(window.sdProfileIsOpen && window.sdProfileIsOpen()), y: window.scrollY || 0, f: {} };
+  const c = window.SD_CURRENT;
+  if (c && ROWS) { const i = c.idx != null ? c.idx : ROWS.indexOf(c.row); if (i > -1) v.cur = { i: i, q: c.q || '', tab: c.tab }; }
+  Object.keys(frames).forEach(k => {
+    try {
+      const w = frames[k].contentWindow, o = { y: w.scrollY || 0 };
+      if (typeof w.sdGetState === 'function') o.s = w.sdGetState();
+      v.f[k] = o;
+    } catch (e) {}
+  });
+  return v;
+}
+function viewSave() {
+  try {
+    if (!window.SD_USER) { sessionStorage.removeItem(VIEW_KEY); return; }   // locked or signed out: nothing to come back to
+    if (!VIEW_DONE) return;                                                   // a refresh still being restored must not overwrite what it is restoring
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify(viewSnapshot()));
+  } catch (e) {}
+}
+function applyView() {
+  if (VIEW_DONE) return; VIEW_DONE = true;
+  const v = VIEW_PENDING; VIEW_PENDING = null;
+  if (!v || !window.SD_USER) { try { frames.print.contentWindow.sdMsSettle(); } catch (e) {} return; }
+  try {
+    if (v.cur && ROWS && ROWS[v.cur.i]) {   // the candidate that was on screen, put back without a new log entry
+      const row = ROWS[v.cur.i];
+      window.SD_CURRENT = { row: row, tab: v.cur.tab, idx: v.cur.i, q: v.cur.q };
+      ['registration', 'exam', 'results'].forEach(n => { try { frames[n].contentWindow.openRow(v.cur.i, v.cur.q, ''); } catch (e) {} });
+    }
+    if (frames[v.page]) show(v.page);
+    Object.keys(v.f || {}).forEach(k => { const w = frames[k] && frames[k].contentWindow; if (w && v.f[k].s && typeof w.sdSetState === 'function') { try { w.sdSetState(v.f[k].s); } catch (e) {} } });
+    const back = () => {
+      try { Object.keys(v.f || {}).forEach(k => { if (v.f[k].y) frames[k].contentWindow.scrollTo(0, v.f[k].y); }); if (v.y) window.scrollTo(0, v.y); } catch (e) {}
+    };
+    setTimeout(back, 120); setTimeout(back, 500);
+    if (v.profile && window.sdProfileOpen) window.sdProfileOpen();
+  } catch (e) {}
+  try { frames.print.contentWindow.sdMsSettle(); } catch (e) {}   // a score sheet opened early with no register to fill it closes again
+}
+window.addEventListener('pagehide', viewSave);
+window.addEventListener('beforeunload', viewSave);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') viewSave(); });
+setInterval(viewSave, 4000);
+// Nothing stored to wait for (no register kept in this browser): restore straight away. Otherwise loadWorkbook() does it when the register is back.
+window.addEventListener('load', () => { idbLoad().then(rec => { if (!rec || !rec.buf) applyView(); }).catch(applyView); setTimeout(applyView, 10000); });
 
 addFooter('profile', true); updateFooterStatus();   // the Profile page has its own footer in this document (shown only while Profile is open, see css/11-profile.css)
 show(location.hash.slice(1));
